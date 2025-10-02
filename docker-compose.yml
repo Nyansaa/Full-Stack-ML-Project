@@ -1,0 +1,90 @@
+# Docker Compose for ML Project
+version: '3.8'
+
+services:
+  # Main ML application
+  ml-app:
+    build:
+      context: .
+      target: production
+    container_name: ml-project-app
+    ports:
+      - "8501:8501"
+    volumes:
+      - ./data:/app/data
+      - ./models:/app/models
+      - ./plots:/app/plots
+      - ./results:/app/results
+    environment:
+      - PYTHONPATH=/app
+      - STREAMLIT_SERVER_PORT=8501
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8501/_stcore/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Development version
+  ml-dev:
+    build:
+      context: .
+      target: development
+    container_name: ml-project-dev
+    ports:
+      - "8502:8501"  # Different port for dev
+      - "8888:8888"  # Jupyter notebook
+    volumes:
+      - .:/app
+      - /app/__pycache__
+      - /app/.pytest_cache
+    environment:
+      - PYTHONPATH=/app
+      - STREAMLIT_SERVER_PORT=8501
+    profiles:
+      - dev
+    command: >
+      sh -c "jupyter notebook --ip=0.0.0.0 --port=8888 --no-browser --allow-root --NotebookApp.token='' --NotebookApp.password='' & 
+             streamlit run app.py --server.port=8501 --server.address=0.0.0.0"
+
+  # Jupyter notebook service
+  jupyter:
+    build:
+      context: .
+      target: development
+    container_name: ml-project-jupyter
+    ports:
+      - "8889:8888"
+    volumes:
+      - .:/app
+      - /app/__pycache__
+    environment:
+      - PYTHONPATH=/app
+    profiles:
+      - jupyter
+    command: >
+      jupyter notebook --ip=0.0.0.0 --port=8888 --no-browser --allow-root 
+      --NotebookApp.token='' --NotebookApp.password='' 
+      --NotebookApp.allow_origin='*' --NotebookApp.disable_check_xsrf=True
+
+  # Model training service
+  trainer:
+    build:
+      context: .
+      target: production
+    container_name: ml-project-trainer
+    volumes:
+      - ./data:/app/data
+      - ./models:/app/models
+      - ./plots:/app/plots
+      - ./results:/app/results
+    environment:
+      - PYTHONPATH=/app
+    profiles:
+      - train
+    command: python src/train_model.py
+
+networks:
+  default:
+    name: ml-project-network
